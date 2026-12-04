@@ -91,13 +91,19 @@ class OfficeCoordinationService {
       lastSummary: 'Esperando actividad de Claude Code CLI...'
     };
     this.activeRunMap = new Map(); // claude agent_id -> office entityId
+    this.ephemeralSequence = 0;
     this.entities = new Map();
-    this.services = [
+    // Dentro de constructor({ providerRegistry, eventBus, reviewerService, workspaceRoot })
+    this.dockerAvailable = true;
+    this.dockerError = null;
+    this.dockerStatsAvailable = true;
+    this.dockerStatsError = null;
+    this.baseServices = [
       { id: 'web-4545', name: 'AgentHQ Web & API', source: 'local', detail: 'localhost:4545', port: '4545', status: 'healthy' },
       { id: 'claude-hooks', name: 'Claude Hooks & JSONL', source: 'claude', detail: 'POST /api/claude/hook', port: '4545', status: 'healthy' },
-      { id: 'docker-kafka', name: 'kafka-kraft', source: 'docker', detail: 'cp-kafka:7.6', port: '9092', status: 'healthy' },
       { id: 'local-ollama', name: 'Ollama Local', source: 'local', detail: 'localhost:11434', port: '11434', status: 'healthy' }
     ];
+    this.services = [...this.baseServices];
   }
 
   getSnapshot() {
@@ -110,8 +116,34 @@ class OfficeCoordinationService {
       claudeLiveStatus: this.claudeLiveStatus,
       providers: this.providerRegistry.listMetadata(),
       entities: [...this.entities.values()],
-      services: this.services
+      services: this.services,
+      dockerAvailable: this.dockerAvailable,
+      dockerError: this.dockerError,
+      dockerStatsAvailable: this.dockerStatsAvailable,
+      dockerStatsError: this.dockerStatsError
     };
+  }
+
+  syncDockerServices(
+    dockerContainers = [],
+    dockerAvailable = true,
+    dockerStatsAvailable = true,
+    dockerError = null,
+    dockerStatsError = null
+  ) {
+    this.dockerAvailable = dockerAvailable;
+    this.dockerError = dockerError;
+    this.dockerStatsAvailable = dockerStatsAvailable;
+    this.dockerStatsError = dockerStatsError;
+    this.services = [...this.baseServices, ...dockerContainers];
+    this.eventBus.publish({
+      type: 'SERVICES_UPDATED',
+      dockerAvailable: this.dockerAvailable,
+      dockerError: this.dockerError,
+      dockerStatsAvailable: this.dockerStatsAvailable,
+      dockerStatsError: this.dockerStatsError,
+      services: this.services
+    });
   }
 
   updateClaudeTelemetryMeta(partial) {
@@ -125,11 +157,14 @@ class OfficeCoordinationService {
     });
   }
 
-  findEntityByAgentType(rawAgentType) {
+  findEntityByAgentType(rawAgentType, { excludeActiveRuns = false, activeOnly = false } = {}) {
     if (!rawAgentType) return null;
     const cleaned = String(rawAgentType).trim().split(':').pop().toLowerCase();
+    const activeEntityIds = excludeActiveRuns ? new Set(this.activeRunMap.values()) : null;
     for (const ent of this.entities.values()) {
       if (ent.kind === 'human') continue;
+      if (activeEntityIds && (activeEntityIds.has(ent.id) || ent.status !== 'idle')) continue;
+      if (activeOnly && ent.status !== 'working' && ent.status !== 'active') continue;
       if (ent.name.toLowerCase() === cleaned || ent.id.toLowerCase() === `claude-file-${cleaned}`) {
         return ent;
       }
@@ -147,31 +182,34 @@ class OfficeCoordinationService {
     this.claudeLiveStatus.lastEventAt = now;
 
     if (eventName === 'SubagentStart' || ((eventName === 'PreToolUse') && (payload.tool_name === 'Agent' || payload.tool_name === 'Task') && rawType)) {
-      const normalizedName = String(rawType || 'subagent').split(':').pop();
-      let target = this.findEntityByAgentType(normalizedName);
+      const normalizedName = String(rawType || 'subagent').trim().split(':').pop() || 'subagent';
+      let target = agentRunId && this.activeRunMap.has(agentRunId)
+        ? this.entities.get(this.activeRunMap.get(agentRunId))
+        : null;
+      if (!target) {
+        target = this.findEntityByAgentType(normalizedName, { excludeActiveRuns: true });
+      }
 
       if (!target) {
-        // Subagente dinámico de Claude (ej. Explore, Plan, general-purpose)
-        const dynamicId = `claude-ephemeral-${normalizedName.toLowerCase()}`;
-        target = this.entities.get(dynamicId);
-        if (!target) {
-          target = new OfficeEntity({
-            id: dynamicId,
-            kind: 'claude-ephemeral',
-            provider: 'claude',
-            name: normalizedName,
-            role: 'Subagente dinámico Claude Code',
-            floor: 1,
-            zoneId: 'f1_dev',
-            status: 'working',
-            task: payload.tool_input?.description || `Ejecutando subagente ${normalizedName}`,
-            bubble: `🚀 ${normalizedName}`,
-            x: 340,
-            y: 330,
-            appearance: { skin: '#f1c27d', hair: '#1e293b', shirt: '#f59e0b', glasses: true }
-          });
-          this.entities.set(target.id, target);
-        }
+        const safeType = normalizedName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'subagent';
+        const safeRunId = String(agentRunId || 'untracked').replace(/[^a-zA-Z0-9_-]+/g, '-');
+        const dynamicId = `claude-ephemeral-${safeType}-${safeRunId}-${this.ephemeralSequence++}`;
+        target = new OfficeEntity({
+          id: dynamicId,
+          kind: 'claude-ephemeral',
+          provider: 'claude',
+          name: normalizedName,
+          role: 'Subagente dinámico Claude Code',
+          floor: 1,
+          zoneId: 'f1_dev',
+          status: 'working',
+          task: payload.tool_input?.description || `Ejecutando subagente ${normalizedName}`,
+          bubble: `🚀 ${normalizedName}`,
+          x: 340,
+          y: 330,
+          appearance: { skin: '#f1c27d', hair: '#1e293b', shirt: '#f59e0b', glasses: true }
+        });
+        this.entities.set(target.id, target);
       }
 
       if (agentRunId) {
@@ -199,11 +237,13 @@ class OfficeCoordinationService {
         target = this.entities.get(this.activeRunMap.get(agentRunId));
       }
       if (!target && rawType) {
-        target = this.findEntityByAgentType(rawType);
+        target = this.findEntityByAgentType(rawType, { activeOnly: true }) || this.findEntityByAgentType(rawType);
       }
       // Si es el agente principal de Claude sin subagente explícito, refleja actividad en 'dev' o el primer agente Claude
       if (!target) {
-        target = this.findEntityByAgentType('dev') || [...this.entities.values()].find((e) => e.provider === 'claude');
+        target = this.findEntityByAgentType('dev', { activeOnly: true })
+          || this.findEntityByAgentType('dev')
+          || [...this.entities.values()].find((e) => e.provider === 'claude');
       }
 
       if (target) {
@@ -222,7 +262,7 @@ class OfficeCoordinationService {
         this.activeRunMap.delete(agentRunId);
       }
       if (!target && rawType) {
-        target = this.findEntityByAgentType(rawType);
+        target = this.findEntityByAgentType(rawType, { activeOnly: true }) || this.findEntityByAgentType(rawType);
       }
 
       if (target) {
@@ -265,24 +305,33 @@ class OfficeCoordinationService {
     return this.partyMode;
   }
 
-  setAgentStatus(agentId, { status, task, bubble } = {}) {
+  setAgentStatus(agentId, { status, task, bubble, floor } = {}) {
     const entity = this.entities.get(agentId);
     if (!entity) {
       throw new Error(`Agente no encontrado: ${agentId}`);
     }
-    const nextStatus = status || (entity.status === 'working' ? 'idle' : 'working');
-    const defaultBubble = nextStatus === 'working'
-      ? `💻 Trabajando (${entity.name})`
-      : `☕ En espera (${entity.name})`;
-    const defaultTask = nextStatus === 'working'
-      ? `Ejecutando tarea en ${entity.name}`
-      : 'En espera de activación desde Claude';
 
-    entity.updateTask(
-      task || defaultTask,
-      bubble || defaultBubble,
-      nextStatus
-    );
+    if (floor !== undefined) {
+      const floorZones = { 1: 'f1_dev', 2: 'f2_work', 3: 'f3_auditorium' };
+      entity.moveTo(floor, floorZones[floor] || entity.zoneId);
+    }
+
+    const hasStatusUpdate = status !== undefined || task !== undefined || bubble !== undefined;
+    if (hasStatusUpdate || floor === undefined) {
+      const nextStatus = status || (entity.status === 'working' ? 'idle' : 'working');
+      const defaultBubble = nextStatus === 'working'
+        ? `💻 Trabajando (${entity.name})`
+        : `☕ En espera (${entity.name})`;
+      const defaultTask = nextStatus === 'working'
+        ? `Ejecutando tarea en ${entity.name}`
+        : 'En espera de activación desde Claude';
+
+      entity.updateTask(
+        task || defaultTask,
+        bubble || defaultBubble,
+        nextStatus
+      );
+    }
 
     this.eventBus.publish({ type: 'ENTITY_UPSERT', entity });
     return entity;

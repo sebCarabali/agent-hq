@@ -130,6 +130,87 @@ class ClaudeDotFolderProvider extends AgentProviderStrategy {
   }
 }
 
+class CopilotAgentFolderProvider extends AgentProviderStrategy {
+  constructor() {
+    super({
+      id: 'copilot',
+      label: 'GitHub Copilot (.github/agents)',
+      accentColor: '#8b5cf6',
+      defaultFloor: 1
+    });
+  }
+
+  parseAgentFile(filePath, index) {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const fileName = path.basename(filePath);
+    const baseName = fileName.replace(/\.agent\.md$/i, '').replace(/\.md$/i, '');
+    const safeId = baseName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || `agent-${index + 1}`;
+    let name = baseName;
+    let role = 'Agente personalizado de GitHub Copilot';
+    const frontmatter = raw.match(/^---\s*\r?\n([\s\S]*?)\r?\n---/);
+
+    if (frontmatter) {
+      for (const line of frontmatter[1].split(/\r?\n/)) {
+        const match = line.match(/^\s*([\w-]+)\s*:\s*(.*?)\s*$/);
+        if (!match) continue;
+        const key = match[1].toLowerCase();
+        const value = match[2].replace(/^["']|["']$/g, '');
+        if (key === 'name' && value) name = value;
+        if ((key === 'description' || key === 'role') && value && value !== '>' && value !== '|') {
+          role = value;
+        }
+      }
+    }
+
+    const stations = [
+      { x: 160, y: 192 }, { x: 340, y: 192 }, { x: 520, y: 192 },
+      { x: 160, y: 472 }, { x: 340, y: 472 }, { x: 520, y: 472 }
+    ];
+    const station = stations[index % stations.length];
+    const palette = ['#8b5cf6', '#6366f1', '#a855f7', '#7c3aed'];
+
+    return new OfficeEntity({
+      id: `copilot-file-${safeId}-${index}`,
+      kind: 'provider-agent',
+      provider: 'copilot',
+      name,
+      role,
+      floor: 1,
+      zoneId: index % 2 === 0 ? 'f1_arch' : 'f1_dev',
+      status: 'idle',
+      task: `En espera · .github/agents/${fileName}`,
+      bubble: `☕ ${name}`,
+      x: station.x,
+      y: station.y,
+      appearance: {
+        skin: '#f1c27d',
+        hair: '#1e293b',
+        shirt: palette[index % palette.length],
+        glasses: index % 2 === 1
+      }
+    });
+  }
+
+  async loadAgents({ workspaceRoot } = {}) {
+    const candidateDirs = [
+      workspaceRoot ? path.join(workspaceRoot, '.github', 'agents') : null,
+      path.join(process.cwd(), '.github', 'agents')
+    ].filter(Boolean);
+
+    for (const dir of candidateDirs) {
+      if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) continue;
+      const files = fs.readdirSync(dir)
+        .filter((file) => file.toLowerCase().endsWith('.agent.md') || file.toLowerCase().endsWith('.md'))
+        .sort();
+      if (files.length > 0) {
+        return files.map((file, index) => this.parseAgentFile(path.join(dir, file), index));
+      }
+    }
+
+    return [];
+  }
+}
+
 class GenericExtensibleProvider extends AgentProviderStrategy {
   constructor(config) {
     super(config);
@@ -187,6 +268,7 @@ class AgentProviderRegistry {
       defaultFloor: 1,
       defaultZone: 'f1_dev'
     }));
+    this.register(new CopilotAgentFolderProvider());
   }
 
   register(strategy) {
@@ -230,6 +312,7 @@ class AgentProviderRegistry {
 
 module.exports = {
   ClaudeDotFolderProvider,
+  CopilotAgentFolderProvider,
   GenericExtensibleProvider,
   AgentProviderRegistry
 };

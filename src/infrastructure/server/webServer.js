@@ -30,7 +30,7 @@ function parseBody(req) {
   });
 }
 
-function createWebAppServer({ coordinationService, claudeBridge, publicDir }) {
+function createWebAppServer({ coordinationService, claudeBridge, dockerBridge, publicDir }) {
   return http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
@@ -182,6 +182,12 @@ function createWebAppServer({ coordinationService, claudeBridge, publicDir }) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ ok: false, error: err.message }));
       }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/docker/refresh') {
+      const containers = dockerBridge ? await dockerBridge.syncNow() : [];
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ok: true, count: containers.length, containers }));
     }
 
     const safePath = pathname === '/' ? '/index.html' : pathname;

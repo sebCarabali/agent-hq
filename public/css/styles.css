@@ -351,6 +351,26 @@ aside::-webkit-scrollbar-thumb {
   color: #a7f3d0;
 }
 
+.floor-select {
+  max-width: 76px;
+  padding: 2px 4px;
+  font-size: 10px;
+  color: #e2dce8;
+  background: #2a2436;
+  border: 1px solid #3f3652;
+  border-radius: 4px;
+}
+
+.agent-count {
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.16);
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .badge {
   font-size: 10px;
   font-weight: 700;

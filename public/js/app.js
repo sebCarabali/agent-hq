@@ -19,6 +19,10 @@ const appState = {
   entities: [],
   providers: [],
   services: [],
+  dockerAvailable: true,
+  dockerError: null,
+  dockerStatsAvailable: true,
+  dockerStatsError: null,
   workspaceRoot: ''
 };
 
@@ -90,12 +94,19 @@ function renderServices() {
 function renderSidebar() {
   const list = document.getElementById('entityList');
   const ents = appState.entities || [];
+  const nameCounts = new Map();
+  ents.filter((entity) => entity.kind !== 'human').forEach((entity) => {
+    const key = `${entity.provider || ''}:${String(entity.name || '').trim().toLowerCase()}`;
+    nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
+  });
   document.getElementById('entCount').textContent = ents.length;
 
   list.innerHTML = ents.map((e) => {
     const style = (window.ROLE_STYLES || {})[String(e.name || '').toLowerCase()] || {};
     const color = e.appearance?.shirt || style.shirt || '#f59e0b';
     const isHuman = e.kind === 'human';
+    const countKey = `${e.provider || ''}:${String(e.name || '').trim().toLowerCase()}`;
+    const agentCount = nameCounts.get(countKey) || 1;
     const isReview = e.status === 'reviewing';
     const isWorking = e.status === 'working' || e.status === 'active';
     const statusClass = isWorking ? 'working' : 'idle';
@@ -103,12 +114,19 @@ function renderSidebar() {
     return `
       <div class="agent-card ${statusClass} ${e.id === appState.selectedEntityId ? 'selected' : ''}" onclick="focusEntity('${e.id}', ${e.floor})">
         <div style="flex:1;min-width:0;">
-          <div><span class="dot" style="background:${color};"></span><strong>${e.name}</strong></div>
+          <div>
+            <span class="dot" style="background:${color};"></span><strong>${e.name}</strong>
+            ${!isHuman && agentCount > 1 ? `<span class="agent-count">×${agentCount}</span>` : ''}
+          </div>
           <div style="font-size:11px;color:#a69eb0;margin-top:2px;line-height:1.3;">${e.role}</div>
           <div style="font-size:10px;color:#787185;margin-top:2px;">${e.task}</div>
         </div>
         <div class="agent-actions" onclick="event.stopPropagation()">
-          <span class="badge ${isHuman ? 'human' : (isReview ? 'review' : '')}">Piso ${e.floor}</span>
+          ${isHuman
+            ? `<span class="badge human">Piso ${e.floor}</span>`
+            : `<select class="floor-select" aria-label="Mover ${e.name} a otro piso" title="Cambiar de piso" onchange="moveAgentToFloor('${e.id}', Number(this.value))">
+                ${[1, 2, 3].map((floor) => `<option value="${floor}" ${Number(e.floor) === floor ? 'selected' : ''}>Piso ${floor}</option>`).join('')}
+              </select>`}
           ${!isHuman ? `
             <button class="mini-btn ${isWorking ? 'active-work' : ''}" onclick="toggleAgentWork('${e.id}', '${isWorking ? 'idle' : 'working'}')">
               ${isWorking ? '💻 Trabajando' : '☕ En espera'}
@@ -142,6 +160,20 @@ async function toggleAgentWork(agentId, nextStatus) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status: nextStatus })
   });
+}
+
+async function moveAgentToFloor(agentId, floor) {
+  const response = await fetch(`/api/agents/${encodeURIComponent(agentId)}/status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ floor })
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) {
+    alert(result.error || `No se pudo mover el agente al piso ${floor}.`);
+    return;
+  }
+  setFloor(floor);
 }
 
 async function togglePartyMode() {
@@ -241,6 +273,10 @@ function connectSSE() {
       appState.activeProvider = msg.activeProvider || 'claude';
       appState.providers = msg.providers || [];
       appState.services = msg.services || [];
+      appState.dockerAvailable = msg.dockerAvailable !== false;
+      appState.dockerError = msg.dockerError || null;
+      appState.dockerStatsAvailable = msg.dockerStatsAvailable !== false;
+      appState.dockerStatsError = msg.dockerStatsError || null;
       appState.partyMode = Boolean(msg.partyMode);
       if (msg.claudeLiveStatus) {
         appState.claudeLiveStatus = msg.claudeLiveStatus;
@@ -280,6 +316,14 @@ function connectSSE() {
       if (msg.reviewPlan) {
         document.getElementById('reviewOutput').textContent = msg.reviewPlan.prompt;
       }
+    }
+    if (msg.type === 'SERVICES_UPDATED') {
+      appState.services = msg.services || [];
+      appState.dockerAvailable = msg.dockerAvailable !== false;
+      appState.dockerError = msg.dockerError || null;
+      appState.dockerStatsAvailable = msg.dockerStatsAvailable !== false;
+      appState.dockerStatsError = msg.dockerStatsError || null;
+      renderServices();
     }
     renderSidebar();
   };

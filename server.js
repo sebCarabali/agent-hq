@@ -10,6 +10,7 @@ const {
   OfficeCoordinationService
 } = require('./src/application/services');
 const { createWebAppServer } = require('./src/infrastructure/server/webServer');
+const { DockerTelemetryBridge } = require('./src/infrastructure/providers/dockerTelemetry');
 
 const PORT = Number(process.env.PORT || 4545);
 const WORKSPACE_ROOT = process.env.WORKSPACE_ROOT || process.cwd();
@@ -43,9 +44,25 @@ async function bootstrap() {
     });
   }
 
+  const copilotAgentsDir = path.join(WORKSPACE_ROOT, '.github', 'agents');
+  if (fs.existsSync(copilotAgentsDir)) {
+    fs.watch(copilotAgentsDir, { persistent: false }, async () => {
+      if (coordinationService.activeProviderId === 'copilot') {
+        await coordinationService.syncActiveProviderAgents();
+      }
+    });
+  }
+
+  const dockerBridge = new DockerTelemetryBridge({
+    coordinationService,
+    pollIntervalMs: 4000
+  });
+  dockerBridge.start();
+
   const server = createWebAppServer({
     coordinationService,
     claudeBridge,
+    dockerBridge,
     publicDir: path.join(__dirname, 'public')
   });
 
@@ -54,6 +71,7 @@ async function bootstrap() {
     console.log('====================================================');
     console.log(`🏢 AgentHQ Pixel Office Web: ${url}`);
     console.log(`📂 Workspace .claude/agents: ${claudeAgentsDir}`);
+    console.log(`🤖 GitHub Copilot agents:    ${copilotAgentsDir}`);
     console.log(`🪝 Claude Hooks Endpoint:    ${url}/api/claude/hook`);
     console.log('====================================================');
 
