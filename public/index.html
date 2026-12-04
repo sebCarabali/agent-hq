@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentHQ · Pixel Agents Office (Claude Live)</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">👾</div>
+      <div>
+        <div class="brand-title">AgentHQ · Pixel Agents Office</div>
+        <div id="workspaceBadge" class="brand-sub">Cargando proyecto...</div>
+      </div>
+      <span id="connBadge" class="pill" style="color:#fbbf24;">● Conectando...</span>
+    </div>
+
+    <div class="controls">
+      <div class="floor-tabs">
+        <button class="floor-tab active" data-floor="1" onclick="setFloor(1)">1F · Oficina Agentes</button>
+        <button class="floor-tab" data-floor="2" onclick="setFloor(2)">2F · Humanos & Lounge</button>
+        <button class="floor-tab" data-floor="3" onclick="setFloor(3)">3F · Servers & Auditorio</button>
+      </div>
+
+      <select id="providerSelect" onchange="switchProvider(this.value)" title="Proveedor activo de agentes">
+        <option value="claude">Claude (.claude/agents)</option>
+        <option value="gemini">Gemini</option>
+        <option value="chatgpt">ChatGPT</option>
+      </select>
+      <button onclick="reloadProviders()" title="Recargar .claude/agents">↻</button>
+      <button id="installHooksBtn" class="hook-btn" onclick="installClaudeHooks()" title="Instalar hooks en .claude/settings.local.json">🪝 Conectar Hooks Claude</button>
+      <button id="partyModeBtn" class="party" onclick="togglePartyMode()" title="Reunir agentes en la Sala de Reunión">🎉 Party Mode</button>
+      <button class="review" onclick="requestCrossModelReview()">🔍 Revisor SOLID</button>
+      <button class="human" onclick="connectDemoHuman()">+ Humano API</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <div class="stage">
+      <canvas id="canvas" width="1060" height="660"></canvas>
+      <div class="hud-bar">
+        <div class="hud-tag" id="hudFloorLabel">1F · Estudio de Ingeniería (.claude/agents), Sala de Reuniones y Breakroom</div>
+        <div class="hud-tag">Los agentes permanecen en espera hasta que Claude Code CLI los activa</div>
+      </div>
+    </div>
+
+    <aside>
+      <div class="card">
+        <div class="card-title">
+          <span>Sincronización Claude Code CLI</span>
+        </div>
+        <div class="claude-sync-banner">
+          <div id="claudeLiveSummary" style="color:#e2dce8;">Esperando actividad de Claude Code CLI...</div>
+          <div style="font-size:10px;color:#a69eb0;">
+            Escucha <code>SubagentStart</code>, <code>PreToolUse</code>, <code>SubagentStop</code> y transcripciones JSONL del proyecto.
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Agentes en Oficina (<span id="entCount">0</span>)</span>
+          <span id="activeProviderPill" class="badge">CLAUDE</span>
+        </div>
+        <div id="entityList"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Revisor Cruzado (SOLID + Patrones)</span></div>
+        <div class="inline-form">
+          <input id="reviewerModelInput" type="text" value="gemini-reviewer" placeholder="Modelo revisor" />
+          <button class="review" onclick="requestCrossModelReview()">Auditar</button>
+        </div>
+        <pre id="reviewOutput">Pulsa "Auditar" para generar una revisión cruzada con otro modelo aplicando patrones de diseño y principios SOLID.</pre>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Proveedores Extensibles</span></div>
+        <div class="inline-form">
+          <input id="customProviderId" type="text" placeholder="id (ej. ollama)" />
+          <input id="customProviderLabel" type="text" placeholder="Nombre" />
+        </div>
+        <button class="primary" style="width:100%;" onclick="registerCustomProvider()">+ Añadir Proveedor</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Servicios & Telemetría</span></div>
+        <div class="svc-row" id="servicesGrid"></div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="/js/renderer.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

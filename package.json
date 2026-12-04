@@ -1,0 +1,12 @@
+{
+  "name": "agenthq-web-office",
+  "version": "1.3.0",
+  "description": "Oficina virtual Pixel-Art sincronizada en tiempo real con subagentes y hooks de Claude Code CLI.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
